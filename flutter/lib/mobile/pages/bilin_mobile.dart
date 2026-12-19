@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/bilin_ios_info.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_devices.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_home.dart';
@@ -22,7 +23,7 @@ class BilinMobileRemotePage extends StatefulWidget implements PageShape {
   BilinMobileRemotePage({Key? key, this.devices = false})
       : title = devices ? '设备' : '远程',
         icon = Icon(devices ? Icons.devices_outlined : Icons.desktop_windows_outlined),
-        super(key: key);
+        super(key: key ?? (isIOS ? ValueKey<bool>(devices) : null));
 
   final bool devices;
 
@@ -53,7 +54,9 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
   @override
   void initState() {
     super.initState();
-    bind.mainGetMyId().then((v) => setState(() => _myId = v));
+    bind.mainGetMyId().then((v) {
+      if (mounted) setState(() => _myId = v);
+    });
     if (!widget.devices) {
       // 安卓自动升级：打开后查一次，之后每小时查一次
       BilinAndroidUpdater.start();
@@ -92,7 +95,8 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
   Future<void> _refresh() async {
     if (!gFFI.userModel.isLogin) return;
     await gFFI.abModel.pullAb(force: ForcePullAb.listAndCurrent, quiet: true);
-    bilinSyncAccountDevices();
+    // An iPhone or iPad can control a computer but cannot be a remote host.
+    if (!isIOS) bilinSyncAccountDevices();
     _queryOnline();
   }
 
@@ -143,6 +147,12 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
               Text('对方电脑打开比邻远程后，把“本机识别码”和“临时密码”告诉你。'
                   '同一个账号下的电脑不用输密码，在“设备”里点一下就能连。',
                   style: TextStyle(fontSize: 13, height: 1.5, color: BilinColors.sub(context))),
+              if (isIOS) ...[
+                const SizedBox(height: 12),
+                Text('只连接自己的电脑或已获授权的设备。请勿向陌生人透露临时密码或短信验证码。',
+                    style: TextStyle(
+                        fontSize: 13, height: 1.5, color: BilinColors.sub(context))),
+              ],
             ] else
             Obx(() {
               // 订阅：登录状态、地址簿内容
@@ -277,7 +287,7 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
                 borderRadius: BorderRadius.circular(20)),
             padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 10),
           ),
-          child: const Text('登录 / 注册'),
+          child: isIOS ? const Text('登录已有账号') : const Text('登录 / 注册'),
         ),
       ]),
     );
@@ -513,6 +523,19 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
                     trailing: Icon(Icons.chevron_right,
                         color: BilinColors.sub(context))),
               ),
+            if (isIOS)
+              for (final page in BilinIosInfo.values)
+                InkWell(
+                  onTap: page.open,
+                  child: _tile(
+                      context,
+                      page == BilinIosInfo.privacy
+                          ? Icons.privacy_tip_outlined
+                          : Icons.help_outline,
+                      page.title,
+                      trailing: Icon(Icons.chevron_right,
+                          color: BilinColors.sub(context))),
+                ),
             _tile(context, Icons.info_outline, '版本',
                 trailing: Text(_version,
                     style: TextStyle(

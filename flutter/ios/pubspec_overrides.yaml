@@ -1,0 +1,9 @@
+# The iOS job copies this next to pubspec.yaml. Keep the shared overrides here
+# because Dart replaces the dependency_overrides section as a whole.
+dependency_overrides:
+  intl: ^0.19.0
+  flutter_plugin_android_lifecycle: 2.0.17
+  device_info_plus: 10.1.2
+  file_picker: 8.0.7
+  package_info_plus: 6.0.0
+  sqflite: 2.3.3+2

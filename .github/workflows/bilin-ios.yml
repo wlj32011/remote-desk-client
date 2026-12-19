@@ -1,9 +1,4 @@
-# 比邻远程（BiLin）iOS 构建。手动触发：Actions → BiLin iOS build → Run workflow，
-# 或 API: POST /repos/{owner}/{repo}/actions/workflows/bilin-ios.yml/dispatches
-# 产物（Artifacts）：bilin-ios-ipa  未签名的 BiLin-<版本>.ipa
-#   有苹果开发者账号前：用 Sideloadly 等工具以自己的 Apple ID 重签后装到 iPhone（7 天有效）
-#   有账号后：再加签名和上传 TestFlight 的步骤
-# 基于上游 .github/workflows/flutter-build.yml 的 build-rustdesk-ios。
+# Manual, unsigned device build. No Apple credentials are supplied to this job.
 name: BiLin iOS build
 
 on:
@@ -11,15 +6,16 @@ on:
     inputs:
       bilin_version:
         description: "比邻远程版本号"
-        required: false
-        default: "0.6.0"
+        required: true
+        type: string
+        default: "0.6.3"
 
 env:
   RUST_VERSION: "1.75"
   FLUTTER_VERSION: "3.24.5"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  BILIN_VERSION: "${{ inputs.bilin_version || '0.6.0' }}"
+  BILIN_VERSION: "${{ inputs.bilin_version }}"
 
 jobs:
   generate-bridge:
@@ -30,6 +26,36 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     steps:
+      - name: Verify release version and select Xcode
+        shell: bash
+        run: |
+          [[ "$BILIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # The last pre-release archive used build 600.
+          BUILD=$((600 + GITHUB_RUN_NUMBER))
+          (( BUILD <= 9999 ))
+          echo "BILIN_BUILD=$BUILD" >> "$GITHUB_ENV"
+          DEVELOPER_DIR=$(python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = {}
+          for app in Path('/Applications').glob('Xcode_*.app'):
+              match = re.fullmatch(r'Xcode_([0-9]+(?:\.[0-9]+)*)', app.stem)
+              if match:
+                  version = tuple(map(int, match[1].split('.')))
+                  if version >= (26,):
+                      candidates[version] = app / 'Contents/Developer'
+          if not candidates:
+              raise SystemExit('Xcode 26 or newer is missing')
+          print(candidates[max(candidates)])
+          PY
+          )
+          export DEVELOPER_DIR
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iPhoneOS $SDK"
+          (( ${SDK%%.*} >= 26 ))
+
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
         with:
@@ -42,6 +68,8 @@ jobs:
 
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -92,21 +120,28 @@ jobs:
       - name: Build rustdesk lib
         run: cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
 
-      - name: Build ipa (unsigned)
+      - name: Build and check the unsigned device archive
         shell: bash
+        working-directory: flutter
         run: |
-          cd flutter
-          N=$(echo $BILIN_VERSION | awk -F. '{print $1*10000+$2*100+$3}')
-          flutter build ipa --release --no-codesign --build-name "$BILIN_VERSION" --build-number "$N"
-          APP=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
-          test -d "$APP"
-          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
-          zip -qry "../BiLin-$BILIN_VERSION.ipa" Payload
-          ls -la "../BiLin-$BILIN_VERSION.ipa"
+          cp ios/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+          flutter build ipa --release --no-pub --no-codesign \
+            --build-name "$BILIN_VERSION" --build-number "$BILIN_BUILD"
+          ARCHIVE=build/ios/archive/Runner.xcarchive
+          APP="$ARCHIVE/Products/Applications/Runner.app"
+          python3 ios/check_bilin_archive.py "$APP" "$BILIN_VERSION" "$BILIN_BUILD"
+          ditto -c -k --keepParent "$ARCHIVE" "../BiLin-$BILIN_VERSION-$BILIN_BUILD.xcarchive.zip"
+          mkdir "$RUNNER_TEMP/Payload"
+          ditto "$APP" "$RUNNER_TEMP/Payload/Runner.app"
+          ditto -c -k --keepParent "$RUNNER_TEMP/Payload" "../BiLin-$BILIN_VERSION-$BILIN_BUILD-unsigned.ipa"
 
-      - name: Upload ipa
+      - name: Save unsigned build for inspection and signing
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: bilin-ios-ipa
-          path: BiLin-*.ipa
-          retention-days: 30
+          name: bilin-ios-unsigned
+          path: |
+            BiLin-*.xcarchive.zip
+            BiLin-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

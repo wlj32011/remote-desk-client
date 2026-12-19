@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
+import 'package:flutter_hbb/common/widgets/bilin_ios_info.dart';
 import 'package:flutter_hbb/common/widgets/peer_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart'
     show OnlineStatusWidget;
@@ -1421,14 +1422,20 @@ class _LoginDialogState extends State<_LoginDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _go(isLogin ? _BilinAuthPage.register : _BilinAuthPage.login,
-                        bySms: false),
-                child: Text(isLogin ? '没有账号？用手机号注册' : '已有账号？去登录',
-                    style: const TextStyle(color: BilinColors.brand)),
-              ),
+              if (isIOS && isLogin)
+                TextButton(
+                  onPressed: BilinIosInfo.privacy.open,
+                  child: Text(BilinIosInfo.privacy.title),
+                )
+              else
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _go(isLogin ? _BilinAuthPage.register : _BilinAuthPage.login,
+                          bySms: false),
+                  child: Text(isLogin ? '没有账号？用手机号注册' : '已有账号？去登录',
+                      style: const TextStyle(color: BilinColors.brand)),
+                ),
             ],
           ),
         ),

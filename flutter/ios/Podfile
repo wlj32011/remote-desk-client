@@ -3,6 +3,10 @@ ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
 platform :ios, '15.0'
 
+# FilePicker is only used for documents. QR image selection uses image_picker.
+Pod::PICKER_MEDIA = false
+Pod::PICKER_AUDIO = false
+
 project 'Runner', {
   'Debug' => :debug,
   'Profile' => :release,
