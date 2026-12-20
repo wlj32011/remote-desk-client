@@ -791,6 +791,10 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn send_chat(&self, text: String) {
+        // BiLin iOS does not offer in-session messaging. Keep the FFI signature stable.
+        if cfg!(target_os = "ios") {
+            return;
+        }
         let mut misc = Misc::new();
         misc.set_chat_message(ChatMessage {
             text,

@@ -220,6 +220,7 @@ class ShortcutModel {
       includeViewModeShortcut: true,
       includeVoiceCallShortcut: !isWeb && !isIOS,
       excludedActions: Set.unmodifiable({
+        if (isIOS) kShortcutActionToggleChat,
         if (!isDesktop) ...[
           kShortcutActionSwitchDisplayAll,
           kShortcutActionToggleEnableFileCopyPaste,
@@ -452,10 +453,12 @@ void registerSessionShortcutActions(
   // _ChatMenu is a standalone toolbar icon — not part of any toolbar
   // helper that returns a TToggleMenu list — so its handler is wired
   // here rather than picked up by helper auto-register.
-  ffi.shortcutModel.register(kShortcutActionToggleChat, () {
-    ffi.chatModel.changeCurrentKey(MessageKey(ffi.id, ChatModel.clientModeID));
-    ffi.chatModel.toggleChatOverlay();
-  });
+  if (!isIOS) {
+    ffi.shortcutModel.register(kShortcutActionToggleChat, () {
+      ffi.chatModel.changeCurrentKey(MessageKey(ffi.id, ChatModel.clientModeID));
+      ffi.chatModel.toggleChatOverlay();
+    });
+  }
 
   // Toggle Voice Call — start when idle, hang up when active. Mirrors the
   // toolbar's `_VoiceCallMenu` state-driven button. Web bridge throws

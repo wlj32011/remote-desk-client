@@ -163,7 +163,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         // Mobile has no DesktopTabController, so tab-switch shortcuts will
         // log a no-handler debug line if a user binds one.
         registerSessionShortcutActions(gFFI);
-        _registerMobileChatShortcut();
+        if (!isIOS) _registerMobileChatShortcut();
         registerToolbarShortcuts(context, widget.id, gFFI);
       }
     });
@@ -658,7 +658,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                     () => _showGestureHelp = !_showGestureHelp),
                               ),
                             ]) +
-                  (isWeb
+                  (isWeb || isIOS
                       ? []
                       : <Widget>[
                           futureBuilder(
