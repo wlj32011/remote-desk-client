@@ -1,9 +1,13 @@
 // Simulator-only entry point. The device archive always uses lib/main.dart.
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/main.dart' as app;
+import 'package:flutter_hbb/common.dart' show gFFI;
+import 'package:flutter_hbb/models/ab_model.dart' show DummyAb;
+import 'package:flutter_hbb/models/peer_model.dart' show Peer;
 
 Future<void> main() async {
   if (!kDebugMode ||
@@ -41,6 +45,52 @@ Future<void> main() async {
     await _tap('没有账号？用手机号注册');
     await _find('注册并登录');
     await capture('register');
+
+    // The production pages are unchanged. Show the quality picker and
+    // device groups with fictitious data, without credentials or a login.
+    Navigator.of(await _find('注册并登录')).pop();
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    await _tap('我的');
+    final user = gFFI.userModel;
+    final books = gFFI.abModel;
+    final name = books.personalAddressBookName();
+    if (user.isLogin || books.addressbooks.isNotEmpty) {
+      throw StateError('Expected an unused simulator');
+    }
+    user.userName.value = '示例账号';
+    await _find('示例账号');
+    user.networkError.value = 'offline'; // Keep address book reads local.
+    await capture('profile');
+    final context = await _find('示例账号');
+    await _tap('均衡');
+    if (ModalRoute.of(context)?.isCurrent != false) {
+      throw StateError('Quality selector was not opened');
+    }
+    await capture('quality');
+    Navigator.of(context).pop(); // Close the quality selector.
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    await _tap('设备');
+    await _find('我的设备');
+    // The initial refresh has finished with an empty list. Remove the
+    // sample before the production 30 s online status poll, even on failure.
+    final clear = Timer(const Duration(seconds: 18), () {
+      books.addressbooks.remove(name);
+    });
+    try {
+      books.addressbooks[name] = _examples();
+      await _find('在线 2 / 3');
+      await _find('书房电脑');
+      await capture('sync');
+      await _tap('工作');
+      await _find('在线 1 / 2');
+      await _find('办公电脑');
+      await capture('group');
+    } finally {
+      clear.cancel();
+      books.addressbooks.remove(name);
+      user.userName.value = '';
+      user.networkError.value = '';
+    }
   } catch (e) {
     await File('${dir.path}/error').writeAsString(e.runtimeType.toString());
     rethrow;
@@ -86,4 +136,30 @@ Future<void> _tap(String label) async {
   GestureBinding.instance
       .handlePointerEvent(PointerUpEvent(pointer: id, position: point));
   await Future<void>.delayed(const Duration(milliseconds: 460));
+}
+
+// This is a read-only, in-memory fixture for App Store screenshots. Demo IDs
+// start with zero and are never connected to, authenticated, queried or saved.
+DummyAb _examples() {
+  Peer computer(String name, String number, bool online,
+      [List<String> tags = const []]) {
+    return Peer.fromJson({
+      'id': '000000$number',
+      'alias': name,
+      'platform': 'Linux',
+      'tags': tags,
+    })
+      ..online = online;
+  }
+
+  return DummyAb()
+    ..tags.addAll(['工作', '家人'])
+    ..peers.addAll([
+      computer('书房电脑', '101', true),
+      computer('随身笔记本', '102', true),
+      computer('客厅电脑', '103', false),
+      computer('办公电脑', '201', true, ['工作']),
+      computer('测试电脑', '202', false, ['工作']),
+      computer('家里的电脑', '301', true, ['家人']),
+    ]);
 }

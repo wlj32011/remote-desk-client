@@ -1,6 +1,7 @@
 """Capture the real Flutter app on disposable Apple simulators, with no user login."""
 
 import json
+import re
 import plistlib
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import time
 from pathlib import Path
 
 APP_ID = 'cn.bilinyuancheng.remote'
-VIEWS = ('remote', 'mine', 'devices', 'login', 'register')
+VIEWS = ('remote', 'mine', 'devices', 'login', 'register', 'profile', 'quality', 'sync', 'group')
 
 
 def sim(*args, timeout=120):
@@ -56,7 +57,11 @@ def capture(app, dest, label, target):
             while not (signals / (name + '.ready')).exists():
                 if (signals / 'error').exists() or time.monotonic() >= until:
                     sim('io', udid, 'screenshot', dest / (label + '-diagnostic.png'))
-                    raise RuntimeError('The app did not reach ' + name)
+                    diagnostic = signals / 'error'
+                    error = diagnostic.read_text()[:120] if diagnostic.is_file() else 'Timed out'
+                    if not re.fullmatch(r'[A-Za-z ]+(?:[: ]+[a-z]+)?', error):
+                        error = 'Unexpected application error'
+                    raise RuntimeError(f'App did not reach {name} ({error})')
                 time.sleep(.25)
             output = dest / f'{label}-{name}.png'
             sim('io', udid, 'screenshot', '--type=png', output)

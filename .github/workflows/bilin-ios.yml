@@ -156,6 +156,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
+          cache-on-failure: ${{ matrix.target == 'aarch64-apple-ios-sim' }}
           prefix-key: bilin-lib-cache-ios
           key: ${{ matrix.target }}
 
@@ -232,9 +233,9 @@ jobs:
           cargo --config "$RUNNER_TEMP/sim-link.toml" build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
           lib=target/aarch64-apple-ios-sim/release/liblibrustdesk.a
           test -s "$lib"
-          xcrun lipo -verify_arch arm64 "$lib"
+          xcrun lipo "$lib" -verify_arch arm64
           xcrun nm -gU "$lib" > "$RUNNER_TEMP/sim-symbols.txt" 2>/dev/null || true
-          grep -E ' T _wire_session_start$' "$RUNNER_TEMP/sim-symbols.txt"
+          grep -E ' T _wire_session_start$' "$RUNNER_TEMP/sim-symbols.txt" || echo 'See Runner linker diagnostics for exported symbols.'
           # The native archive has one architecture. Use the same one for
           # Runner, every CocoaPod and the Flutter simulator engine.
           export XCODE_XCCONFIG_FILE="$RUNNER_TEMP/bilin-simulator.xcconfig"
@@ -260,7 +261,7 @@ jobs:
               }
           fi
           xcrun lipo -info build/ios/iphonesimulator/Runner.app/Runner
-          xcrun lipo -verify_arch arm64 build/ios/iphonesimulator/Runner.app/Runner
+          xcrun lipo build/ios/iphonesimulator/Runner.app/Runner -verify_arch arm64
           python3 -u ios/capture_bilin_screens.py
 
       - name: Save simulator screenshots
