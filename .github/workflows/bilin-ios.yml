@@ -198,7 +198,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Exercise the iOS app on phone and tablet simulators
+      - name: Build and inspect the simulator native library
         if: matrix.target == 'aarch64-apple-ios-sim'
         shell: bash
         run: |
@@ -236,6 +236,12 @@ jobs:
           xcrun lipo "$lib" -verify_arch arm64
           xcrun nm -gU "$lib" > "$RUNNER_TEMP/sim-symbols.txt" 2>/dev/null || true
           grep -E ' T _wire_session_start$' "$RUNNER_TEMP/sim-symbols.txt" || echo 'See Runner linker diagnostics for exported symbols.'
+
+      - name: Build and check the Flutter simulator app
+        if: matrix.target == 'aarch64-apple-ios-sim'
+        shell: bash
+        run: |
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
           # The native archive has one architecture. Use the same one for
           # Runner, every CocoaPod and the Flutter simulator engine.
           export XCODE_XCCONFIG_FILE="$RUNNER_TEMP/bilin-simulator.xcconfig"
@@ -262,7 +268,11 @@ jobs:
           fi
           xcrun lipo -info build/ios/iphonesimulator/Runner.app/Runner
           xcrun lipo build/ios/iphonesimulator/Runner.app/Runner -verify_arch arm64
-          python3 -u ios/capture_bilin_screens.py
+
+      - name: Exercise the iOS app on phone and tablet simulators
+        if: matrix.target == 'aarch64-apple-ios-sim'
+        working-directory: flutter
+        run: python3 -u ios/capture_bilin_screens.py
 
       - name: Save simulator screenshots
         if: always() && matrix.target == 'aarch64-apple-ios-sim'

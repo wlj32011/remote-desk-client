@@ -273,7 +273,7 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
             onSubmitted: (_) => _connect(),
             style: TextStyle(fontSize: 16, color: BilinColors.text(context)),
             decoration: InputDecoration(
-              hintText: '密码（同账号的电脑可不填）',
+              hintText: '密码（同账号选填）',
               hintStyle: TextStyle(fontSize: 15, color: BilinColors.sub(context)),
               filled: true,
               fillColor: BilinColors.field(context),

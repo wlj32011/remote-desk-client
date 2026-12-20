@@ -1250,39 +1250,52 @@ class _LoginDialogState extends State<_LoginDialog> {
 
   Widget _codeRow() {
     final canSend = !_sending && _countdown <= 0 && !_busy;
-    return Row(children: [
-      Expanded(
-        child: TextField(
-          controller: _code,
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(6),
+    final field = TextField(
+      controller: _code,
+      keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(6),
+      ],
+      onSubmitted: (_) => _needPwd ? null : _submit(),
+      decoration: _deco('验证码', Icons.sms_outlined),
+    );
+    final button = OutlinedButton(
+      onPressed: canSend ? _sendCode : null,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: BilinColors.brand,
+        padding: isMobile ? const EdgeInsets.symmetric(horizontal: 8) : null,
+        side: BorderSide(
+            color: canSend ? BilinColors.brand : BilinColors.border(context)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: _sending
+          ? const SizedBox(
+              width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : Text(_countdown > 0 ? '$_countdown 秒后重发' : '获取验证码',
+              style: const TextStyle(fontSize: 14)),
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      // Leave space for the leading icon and all six digits on small phones.
+      if (isMobile &&
+          (constraints.maxWidth < 270 ||
+              MediaQuery.textScalerOf(context).scale(14) > 17)) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            field,
+            const SizedBox(height: 8),
+            ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48), child: button),
           ],
-          onSubmitted: (_) => _needPwd ? null : _submit(),
-          decoration: _deco('验证码', Icons.sms_outlined),
-        ),
-      ),
-      const SizedBox(width: 10),
-      SizedBox(
-        height: 48,
-        width: 116,
-        child: OutlinedButton(
-          onPressed: canSend ? _sendCode : null,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: BilinColors.brand,
-            side: BorderSide(
-                color: canSend ? BilinColors.brand : BilinColors.border(context)),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          child: _sending
-              ? const SizedBox(
-                  width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : Text(_countdown > 0 ? '$_countdown 秒后重发' : '获取验证码',
-                  style: const TextStyle(fontSize: 14)),
-        ),
-      ),
-    ]);
+        );
+      }
+      return Row(children: [
+        Expanded(child: field),
+        const SizedBox(width: 10),
+        SizedBox(height: 48, width: 116, child: button),
+      ]);
+    });
   }
 
   @override
@@ -1294,8 +1307,8 @@ class _LoginDialogState extends State<_LoginDialog> {
       _BilinAuthPage.login => '登录比邻远程',
     };
     final pwdHint = switch (_page) {
-      _BilinAuthPage.register => '设置密码（6～32 位）',
-      _BilinAuthPage.reset => '新密码（6～32 位）',
+      _BilinAuthPage.register => isMobile ? '设置密码' : '设置密码（6～32 位）',
+      _BilinAuthPage.reset => isMobile ? '新密码' : '新密码（6～32 位）',
       _BilinAuthPage.login => '密码',
     };
     final eye = IconButton(
@@ -1305,12 +1318,15 @@ class _LoginDialogState extends State<_LoginDialog> {
       onPressed: () => setState(() => _showPwd = !_showPwd),
     );
     return Dialog(
+      insetPadding: isMobile ? const EdgeInsets.all(16) : null,
       backgroundColor: BilinColors.card(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: SingleChildScrollView(child: SizedBox(
         width: 420,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 24, 28, 22),
+          padding: isMobile
+              ? const EdgeInsets.fromLTRB(18, 22, 18, 20)
+              : const EdgeInsets.fromLTRB(28, 24, 28, 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1321,17 +1337,18 @@ class _LoginDialogState extends State<_LoginDialog> {
                   child: Image.asset('assets/icon.png', width: 30, height: 30),
                 ),
                 const SizedBox(width: 10),
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        color: BilinColors.text(context))),
+                Flexible(
+                  child: Text(title,
+                      style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          color: BilinColors.text(context))),
+                ),
               ]),
               const SizedBox(height: 16),
               if (isLogin) ...[
-                Row(children: [
+                Wrap(spacing: 22, runSpacing: 8, children: [
                   _tab('密码登录', false),
-                  const SizedBox(width: 22),
                   _tab('验证码登录', true),
                 ]),
                 const SizedBox(height: 14),
@@ -1355,7 +1372,11 @@ class _LoginDialogState extends State<_LoginDialog> {
                   obscureText: !_showPwd,
                   inputFormatters: [LengthLimitingTextInputFormatter(32)],
                   onSubmitted: (_) => _needPwd2 ? null : _submit(),
-                  decoration: _deco(pwdHint, Icons.lock_outline, suffix: eye),
+                  decoration: _deco(pwdHint, Icons.lock_outline, suffix: eye)
+                      .copyWith(
+                    helperText: isMobile && _needPwd2 ? '密码长度为 6～32 位' : null,
+                    helperMaxLines: 2,
+                  ),
                 ),
               ],
               if (_needPwd2) ...[

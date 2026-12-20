@@ -10,15 +10,38 @@ import 'package:flutter_hbb/models/ab_model.dart' show DummyAb;
 import 'package:flutter_hbb/models/peer_model.dart' show Peer;
 
 Future<void> main() async {
+  final capturePath = Platform.environment['BILIN_CAPTURE_DIR'];
   if (!kDebugMode ||
       !Platform.isIOS ||
-      !Platform.environment.containsKey('SIMULATOR_UDID')) {
+      capturePath == null ||
+      !capturePath.contains('/CoreSimulator/Devices/') ||
+      !capturePath.endsWith('/tmp/bilin-screens')) {
     throw UnsupportedError('Only run inside the iOS simulator');
   }
-  final dir = Directory('${Directory.systemTemp.path}/bilin-screens');
+  final dir = Directory(capturePath);
   await dir.create(recursive: true);
+  final stages = File('$capturePath/startup');
+  void mark(String event) {
+    stages.writeAsStringSync('$event\n', mode: FileMode.append, flush: true);
+  }
+
+  mark('driver');
+  WidgetsFlutterBinding.ensureInitialized();
+  mark('binding');
+  final errorHandler = FlutterError.onError;
+  FlutterError.onError = (details) {
+    mark('framework ${details.exception.runtimeType}');
+    errorHandler?.call(details);
+  };
+  final dispatcher = WidgetsBinding.instance.platformDispatcher;
+  dispatcher.onError = (e, stack) {
+    mark('isolate ${e.runtimeType}');
+    return false;
+  };
   try {
     await app.main(const []);
+    mark('started');
+    WidgetsBinding.instance.addPostFrameCallback((_) => mark('frame'));
     await _find('控制远程设备');
     Future<void> capture(String name) async {
       FocusManager.instance.primaryFocus?.unfocus();
