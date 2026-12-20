@@ -9,6 +9,11 @@ on:
         required: true
         type: string
         default: "0.6.3"
+      simulator_only:
+        description: "只运行模拟器截图，不重复生成上架归档"
+        type: boolean
+        required: false
+        default: false
 
 env:
   RUST_VERSION: "1.75"
@@ -28,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+        target: ${{ fromJSON(inputs.simulator_only && '["aarch64-apple-ios-sim"]' || '["aarch64-apple-ios","aarch64-apple-ios-sim"]') }}
     steps:
       - name: Verify release version and select Xcode
         shell: bash
@@ -104,6 +109,10 @@ jobs:
           p = Path('vcpkg.json')
           manifest = json.loads(p.read_text())
           manifest['dependencies'] = [d for d in manifest['dependencies'] if d['name'] != 'ffmpeg']
+          # The pinned libsodium-sys has no built-in arm64 iOS simulator
+          # target. Use its supported native library option for this job.
+          sodium, = (d for d in manifest['dependencies'] if d['name'] == 'libsodium')
+          sodium.pop('platform')
           p.write_text(json.dumps(manifest))
           p = Path('res/vcpkg/libvpx/portfile.cmake')
           t = p.read_text()
@@ -197,6 +206,8 @@ jobs:
         shell: bash
         run: |
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
+          export SODIUM_LIB_DIR="$VCPKG_ROOT/installed/arm64-ios-simulator/lib"
+          test -s "$SODIUM_LIB_DIR/libsodium.a"
           cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
           cd flutter
           cp ios/pubspec_overrides.yaml pubspec_overrides.yaml
