@@ -1,12 +1,11 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_hbb/common/widgets/bilin_ios_info.dart';
+import 'package:flutter_hbb/common/widgets/bilin_links.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('iOS privacy and support open public URLs without account data',
-      () async {
+  test('Mobile download and help links contain no account data', () async {
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -18,10 +17,12 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-    await BilinIosInfo.privacy.open();
-    await BilinIosInfo.support.open();
+    await BilinLink.desktop.open();
+    await BilinLink.privacy.open();
+    await BilinLink.support.open();
 
     expect(urls, [
+      'https://bilin.dccjin.cn/#download',
       'https://bilin.dccjin.cn/guide/ios-privacy',
       'https://bilin.dccjin.cn/guide/ios-support',
     ]);

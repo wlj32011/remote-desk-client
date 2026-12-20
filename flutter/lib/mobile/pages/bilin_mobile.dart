@@ -4,8 +4,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_hbb/common.dart';
-import 'package:flutter_hbb/common/widgets/bilin_ios_info.dart';
+import 'package:flutter_hbb/common/widgets/bilin_links.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_devices.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_home.dart';
@@ -143,6 +144,8 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
           children: [
             if (!widget.devices) ...[
               _connectCard(context),
+              const SizedBox(height: 12),
+              _desktopDownload(context),
               const SizedBox(height: 16),
               Text('对方电脑打开比邻远程后，把“本机识别码”和“临时密码”告诉你。'
                   '同一个账号下的电脑不用输密码，在“设备”里点一下就能连。',
@@ -167,6 +170,53 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _desktopDownload(BuildContext context) {
+    return Material(
+      color: BilinColors.card(context),
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: BilinColors.border(context)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(children: [
+        Expanded(
+          child: InkWell(
+            onTap: BilinLink.desktop.open,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 13, 4, 13),
+              child: Row(children: [
+                const Icon(Icons.desktop_windows_outlined, color: BilinColors.brand),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('去官网下载电脑端',
+                          style: TextStyle(
+                              color: BilinColors.brand, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      Text('电脑浏览器打开 ${BilinLink.host}',
+                          style: TextStyle(fontSize: 12, color: BilinColors.sub(context))),
+                    ],
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: '复制官网地址',
+          icon: const Icon(Icons.content_copy, size: 20, color: BilinColors.brand),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: BilinLink.desktop.url.toString()));
+            showToast('已复制官网地址');
+          },
+        ),
+        const SizedBox(width: 4),
+      ]),
     );
   }
 
@@ -287,7 +337,7 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
                 borderRadius: BorderRadius.circular(20)),
             padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 10),
           ),
-          child: isIOS ? const Text('登录已有账号') : const Text('登录 / 注册'),
+          child: const Text('登录 / 注册'),
         ),
       ]),
     );
@@ -524,12 +574,12 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
                         color: BilinColors.sub(context))),
               ),
             if (isIOS)
-              for (final page in BilinIosInfo.values)
+              for (final page in const [BilinLink.privacy, BilinLink.support])
                 InkWell(
                   onTap: page.open,
                   child: _tile(
                       context,
-                      page == BilinIosInfo.privacy
+                      page == BilinLink.privacy
                           ? Icons.privacy_tip_outlined
                           : Icons.help_outline,
                       page.title,
