@@ -25,6 +25,10 @@ jobs:
     needs: [generate-bridge]
     runs-on: macos-15
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
     steps:
       - name: Verify release version and select Xcode
         shell: bash
@@ -89,27 +93,66 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
 
+      - name: Configure the isolated simulator build
+        if: matrix.target == 'aarch64-apple-ios-sim'
+        run: |
+          # The simulator has its own SDK and uses software decoding. No changes
+          # from this job are copied back to the device archive or repository.
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import json
+          p = Path('vcpkg.json')
+          manifest = json.loads(p.read_text())
+          manifest['dependencies'] = [d for d in manifest['dependencies'] if d['name'] != 'ffmpeg']
+          p.write_text(json.dumps(manifest))
+          p = Path('res/vcpkg/libvpx/portfile.cmake')
+          t = p.read_text()
+          old = 'set(LIBVPX_TARGET "arm64-darwin-gcc")'
+          assert t.count(old) == 1
+          t = t.replace(old, """set(LIBVPX_TARGET "generic-gnu")
+                      unset(AS_NASM)
+                      execute_process(COMMAND xcrun --sdk iphonesimulator --show-sdk-path
+                          OUTPUT_VARIABLE SIM_SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
+                      set(SIM_FLAGS "-target arm64-apple-ios15.0-simulator -isysroot ${SIM_SDK}")
+                      set(ENV{CFLAGS} "${SIM_FLAGS}")
+                      set(ENV{CXXFLAGS} "${SIM_FLAGS}")
+                      set(ENV{LDFLAGS} "${SIM_FLAGS}")
+                      set(ENV{LD} "${VCPKG_DETECTED_CMAKE_C_COMPILER}")""")
+          p.write_text(t)
+          p = Path('flutter/ios/Runner.xcodeproj/project.pbxproj')
+          p.write_text(p.read_text().replace('target/aarch64-apple-ios/', 'target/aarch64-apple-ios-sim/'))
+          PYTHON
+          xcrun simctl list runtimes
+
       - name: Install vcpkg dependencies
         shell: bash
         run: |
-          if ! $VCPKG_ROOT/vcpkg install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"; then
+          triplet=arm64-ios
+          if [[ "${{ matrix.target }}" == aarch64-apple-ios-sim ]]; then
+            triplet=arm64-ios-simulator
+          fi
+          if ! $VCPKG_ROOT/vcpkg install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed"; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
               echo "$_1:"; echo "======"; tail -80 "$_1"; echo "======"; echo ""
             done
             exit 1
+          fi
+          if [[ "$triplet" == arm64-ios-simulator ]]; then
+            # The Rust build scripts use the architecture and OS as the folder name.
+            ln -s "$VCPKG_ROOT/installed/$triplet" "$VCPKG_ROOT/installed/arm64-ios"
           fi
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios
+          targets: ${{ matrix.target }}
           components: "rustfmt"
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           prefix-key: bilin-lib-cache-ios
-          key: aarch64-apple-ios
+          key: ${{ matrix.target }}
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -118,9 +161,11 @@ jobs:
           path: ./
 
       - name: Build rustdesk lib
+        if: matrix.target == 'aarch64-apple-ios'
         run: cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
 
       - name: Build and check the unsigned device archive
+        if: matrix.target == 'aarch64-apple-ios'
         shell: bash
         working-directory: flutter
         run: |
@@ -137,6 +182,7 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/Payload" "../BiLin-$BILIN_VERSION-$BILIN_BUILD-unsigned.ipa"
 
       - name: Save unsigned build for inspection and signing
+        if: matrix.target == 'aarch64-apple-ios'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bilin-ios-unsigned
@@ -144,4 +190,26 @@ jobs:
             BiLin-*.xcarchive.zip
             BiLin-*-unsigned.ipa
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Exercise the iOS app on phone and tablet simulators
+        if: matrix.target == 'aarch64-apple-ios-sim'
+        shell: bash
+        run: |
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
+          cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
+          cd flutter
+          cp ios/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+          flutter build ios --debug --simulator --no-pub --target=test_driver/bilin_screens.dart \
+            --build-name "$BILIN_VERSION" --build-number "$BILIN_BUILD"
+          python3 -u ios/capture_bilin_screens.py
+
+      - name: Save simulator screenshots
+        if: always() && matrix.target == 'aarch64-apple-ios-sim'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bilin-ios-screens
+          path: flutter/build/screens/*.png
+          if-no-files-found: warn
           retention-days: 14
