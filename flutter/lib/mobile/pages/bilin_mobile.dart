@@ -78,7 +78,7 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
     _refresh();
     // 在「我的」页登录后，这里马上刷新设备和在线状态
     _loginWorker = ever(gFFI.userModel.userName, (v) {
-      if ('$v'.isNotEmpty) _refresh();
+      if (v.isNotEmpty) _refresh();
     });
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => _queryOnline());
   }
@@ -108,8 +108,7 @@ class _BilinMobileRemotePageState extends State<BilinMobileRemotePage> {
     if (ids.isNotEmpty) bind.queryOnlines(ids: ids);
   }
 
-  List<String> get _tags =>
-      bilinAb()?.tags.map((e) => '$e').toList() ?? <String>[];
+  List<String> get _tags => bilinAb()?.tags.toList() ?? <String>[];
 
   List<Peer> _peersOf(String group) {
     final all = (bilinAb()?.peers.toList() ?? <Peer>[])
@@ -511,15 +510,15 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
   })();
 
   String _version = '';
-  String _myId = '';
   bool _ignoreBattery = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    bind.mainGetVersion().then((v) => setState(() => _version = v));
-    bind.mainGetMyId().then((v) => setState(() => _myId = v));
+    bind.mainGetVersion().then((v) {
+      if (mounted) setState(() => _version = v);
+    });
     _checkBattery();
   }
 
@@ -565,7 +564,7 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
                     if (v == null) return;
                     await bind.mainSetUserDefaultOption(
                         key: 'image_quality', value: v);
-                    setState(() => _quality = v);
+                    if (mounted) setState(() => _quality = v);
                   },
                 )),
             if (isAndroid)

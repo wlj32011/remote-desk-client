@@ -11,7 +11,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/widgets/bilin_links.dart';
-import 'package:flutter_hbb/common/widgets/peer_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart'
     show OnlineStatusWidget;
 import 'package:flutter_hbb/desktop/pages/bilin_pages.dart';
@@ -1017,6 +1016,9 @@ class _LoginDialogState extends State<_LoginDialog> {
     super.dispose();
   }
 
+  // A dismissed route may remain mounted during its exit animation.
+  bool get _active => mounted && ModalRoute.of(context)?.isActive == true;
+
   bool get _needCode => _page != _BilinAuthPage.login || _bySms;
   bool get _needPwd => _page != _BilinAuthPage.login || !_bySms;
   bool get _needPwd2 => _page != _BilinAuthPage.login;
@@ -1042,6 +1044,7 @@ class _LoginDialogState extends State<_LoginDialog> {
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final api = await bind.mainGetApiServer();
+    if (!_active) return const {};
     final http.Response resp;
     try {
       resp = await http
@@ -1068,6 +1071,8 @@ class _LoginDialogState extends State<_LoginDialog> {
   }
 
   Future<void> _sendCode() async {
+    if (_sending || _busy || _countdown > 0) return;
+    final purpose = _purpose;
     final phone = _phone.text.trim();
     if (!_validPhone(phone)) {
       setState(() => _error = '请输入正确的 11 位手机号');
@@ -1078,7 +1083,8 @@ class _LoginDialogState extends State<_LoginDialog> {
       _error = '';
     });
     try {
-      await _post('sms-code', {'phone': phone, 'purpose': _purpose});
+      await _post('sms-code', {'phone': phone, 'purpose': purpose});
+      if (!_active || _phone.text.trim() != phone || _purpose != purpose) return;
       showToast('验证码已发送');
       _countdown = 60;
       _timer?.cancel();
@@ -1088,13 +1094,16 @@ class _LoginDialogState extends State<_LoginDialog> {
         if (_countdown <= 0) t.cancel();
       });
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (_active) {
+        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     final phone = _phone.text.trim();
     final pwd = _pwd.text;
     final code = _code.text.trim();
@@ -1144,7 +1153,9 @@ class _LoginDialogState extends State<_LoginDialog> {
         _BilinAuthPage.reset => 'reset-pwd',
         _BilinAuthPage.login => _bySms ? 'login-sms' : 'login-pwd',
       };
+      if (!_active) return;
       final data = await _post(path, body);
+      if (!_active) return;
       final resp = gFFI.userModel.getLoginResponseFromAuthBody(data);
       if (resp.type == HttpType.kAuthResTypeToken &&
           resp.access_token != null) {
@@ -1155,7 +1166,9 @@ class _LoginDialogState extends State<_LoginDialog> {
         await bind.mainSetLocalOption(key: kBilinLastPhone, value: phone);
         await bilinSetMode(_mode);
         gFFI.groupModel.pull(force: true, quiet: true);
-        if (mounted) Navigator.of(context).pop();
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.of(context).pop();
+        }
         showToast(switch (_page) {
           _BilinAuthPage.register => '注册成功，已登录',
           _BilinAuthPage.reset => '密码已重设，已登录',
@@ -1165,7 +1178,9 @@ class _LoginDialogState extends State<_LoginDialog> {
       }
       setState(() => _error = '登录失败，请稍后再试');
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (_active) {
+        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
