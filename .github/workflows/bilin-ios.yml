@@ -109,10 +109,6 @@ jobs:
           p = Path('vcpkg.json')
           manifest = json.loads(p.read_text())
           manifest['dependencies'] = [d for d in manifest['dependencies'] if d['name'] != 'ffmpeg']
-          # The pinned libsodium-sys has no built-in arm64 iOS simulator
-          # target. Use its supported native library option for this job.
-          sodium, = (d for d in manifest['dependencies'] if d['name'] == 'libsodium')
-          sodium.pop('platform')
           p.write_text(json.dumps(manifest))
           p = Path('res/vcpkg/libvpx/portfile.cmake')
           t = p.read_text()
@@ -206,7 +202,23 @@ jobs:
         shell: bash
         run: |
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
-          export SODIUM_LIB_DIR="$VCPKG_ROOT/installed/arm64-ios-simulator/lib"
+          # Build the same libsodium source as the locked device dependency.
+          # Its build.rs predates arm64 simulators, so supply the SDK explicitly.
+          cargo fetch --locked --target aarch64-apple-ios-sim
+          archive=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/cache" -name 'libsodium-sys-0.2.7.crate' -print -quit)
+          test -f "$archive"
+          echo "6b779387cd56adfbc02ea4a668e704f729be8d6a6abd2c27ca5ee537849a92fd  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" libsodium-sys-0.2.7/libsodium
+          (
+            cd "$RUNNER_TEMP/libsodium-sys-0.2.7/libsodium"
+            export CC="$(xcrun --sdk iphonesimulator --find clang)"
+            export CFLAGS="-O2 -target arm64-apple-ios15.0-simulator -isysroot $(xcrun --sdk iphonesimulator --show-sdk-path)"
+            export LDFLAGS="$CFLAGS"
+            ./configure --host=arm-apple-darwin10 --enable-shared=no --prefix="$RUNNER_TEMP/sim-sodium"
+            make -j 3
+            make install
+          )
+          export SODIUM_LIB_DIR="$RUNNER_TEMP/sim-sodium/lib"
           test -s "$SODIUM_LIB_DIR/libsodium.a"
           cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
           cd flutter
