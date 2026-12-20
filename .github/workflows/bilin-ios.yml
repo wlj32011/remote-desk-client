@@ -220,6 +220,9 @@ jobs:
           )
           export SODIUM_LIB_DIR="$RUNNER_TEMP/sim-sodium/lib"
           test -s "$SODIUM_LIB_DIR/libsodium.a"
+          # bindgen needs the Apple LLVM triple, not Rust's -ios-sim suffix.
+          export COREAUDIO_SDK_PATH="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios15.0-simulator -isysroot $COREAUDIO_SDK_PATH"
           cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
           cd flutter
           cp ios/pubspec_overrides.yaml pubspec_overrides.yaml
