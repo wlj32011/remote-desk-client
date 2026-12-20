@@ -4,35 +4,68 @@ import AVFoundation
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+  private var pendingOptions: [UIApplication.LaunchOptionsKey: Any]?
+  private var flutterEngine: FlutterEngine?
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    traceLaunch("application")
     do {
-      // Mix remote audio with other apps while still respecting silent mode.
       try AVAudioSession.sharedInstance().setCategory(.ambient)
     } catch {
-      NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
+      NSLog("Could not configure remote audio mixing")
     }
-    dummyMethodToEnforceBundling();
+    // Keep the native entry points in the device and simulator executables.
+    dummy_method_to_enforce_bundling()
+    session_get_rgba(nil, 0)
+    pendingOptions = launchOptions
+    traceLaunch("native-ready")
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  // With the UIScene life cycle, the FlutterViewController only exists once the scene
-  // connects, and FlutterAppDelegate reaches its engine through `window`. A launch URL
-  // also arrives with the scene instead of in launchOptions, so forward it to plugins here.
-  func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
-    self.window = window
-    GeneratedPluginRegistrant.register(with: self)
-    var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
-    if let launchURL = launchURL {
-      launchOptions[.url] = launchURL
+  // This single-window application owns one engine. Set up its window before
+  // registering plugins so that UIKit and the Flutter registry share the same
+  // controller. A reconnect must not register the plugins a second time.
+  func connect(_ scene: UIWindowScene, launchURL: URL?) -> UIWindow {
+    traceLaunch("scene")
+    let firstConnection = flutterEngine == nil
+    let engine = flutterEngine ?? FlutterEngine(name: "bilin")
+    if firstConnection {
+      flutterEngine = engine
+      traceLaunch("engine-created")
+      let started = engine.run()
+      traceLaunch(started ? "engine-running" : "engine-failed")
     }
-    _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: launchOptions)
+    let screen = UIWindow(windowScene: scene)
+    let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    screen.rootViewController = controller
+    self.window = screen
+    traceLaunch("controller")
+    if firstConnection {
+      GeneratedPluginRegistrant.register(with: engine)
+      var options = pendingOptions ?? [:]
+      pendingOptions = nil
+      if let url = launchURL { options[.url] = url }
+      // Forward the initial URL to newly registered lifecycle listeners.
+      _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: options)
+    } else if let url = launchURL {
+      _ = application(UIApplication.shared, open: url, options: [:])
+    }
+    traceLaunch("plugins-ready")
+    return screen
   }
-    
-  public func dummyMethodToEnforceBundling() {
-      dummy_method_to_enforce_bundling();
-    session_get_rgba(nil, 0);
+
+  func disconnect(_ screen: UIWindow?) {
+    guard let screen = screen, window === screen else { return }
+    screen.rootViewController = nil
+    window = nil
+  }
+
+  private func traceLaunch(_ step: String) {
+    #if targetEnvironment(simulator)
+    FileHandle.standardError.write(Data("BiLinLaunch: \(step)\n".utf8))
+    #endif
   }
 }

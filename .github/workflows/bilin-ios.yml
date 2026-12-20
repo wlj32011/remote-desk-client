@@ -253,6 +253,11 @@ jobs:
           cd flutter
           cp ios/pubspec_overrides.yaml pubspec_overrides.yaml
           flutter pub get
+          # Verify a clean start through the shipping entry point as well.
+          # No screenshot harness, example accounts or signals in this build.
+          flutter build ios --debug --simulator --no-pub --target=lib/main.dart \
+            --build-name "$BILIN_VERSION" --build-number "$BILIN_BUILD"
+          ditto build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/Runner.app"
           if ! flutter build ios --debug --simulator --no-pub --target=test_driver/bilin_screens.dart \
             --build-name "$BILIN_VERSION" --build-number "$BILIN_BUILD"; then
             # Retain Xcode's native linker diagnostics if Flutter only reports symbols.
@@ -266,13 +271,29 @@ jobs:
                 exit 1
               }
           fi
+          test -f "$RUNNER_TEMP/Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin"
+          test -f build/ios/iphonesimulator/Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin
+          if cmp -s "$RUNNER_TEMP/Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin" \
+            build/ios/iphonesimulator/Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin; then
+            echo 'The two Dart entry points unexpectedly compiled to identical kernels.'
+            exit 1
+          fi
           xcrun lipo -info build/ios/iphonesimulator/Runner.app/Runner
           xcrun lipo build/ios/iphonesimulator/Runner.app/Runner -verify_arch arm64
 
       - name: Exercise the iOS app on phone and tablet simulators
         if: matrix.target == 'aarch64-apple-ios-sim'
         working-directory: flutter
-        run: python3 -u ios/capture_bilin_screens.py
+        run: python3 -u ios/capture_bilin_screens.py "$RUNNER_TEMP/Runner.app"
+
+      - name: Save default entry point launch checks
+        if: always() && matrix.target == 'aarch64-apple-ios-sim'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bilin-ios-launch
+          path: flutter/build/launch/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Save simulator screenshots
         if: always() && matrix.target == 'aarch64-apple-ios-sim'

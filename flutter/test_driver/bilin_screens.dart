@@ -10,6 +10,7 @@ import 'package:flutter_hbb/models/ab_model.dart' show DummyAb;
 import 'package:flutter_hbb/models/peer_model.dart' show Peer;
 
 Future<void> main() async {
+  debugPrint('DART-START');
   final capturePath = Platform.environment['BILIN_CAPTURE_DIR'];
   if (!kDebugMode ||
       !Platform.isIOS ||
@@ -18,8 +19,10 @@ Future<void> main() async {
       !capturePath.endsWith('/tmp/bilin-screens')) {
     throw UnsupportedError('Only run inside the iOS simulator');
   }
+  debugPrint('DART-ARG-OK');
   final dir = Directory(capturePath);
   await dir.create(recursive: true);
+  debugPrint('DART-DIR-OK');
   final stages = File('$capturePath/startup');
   void mark(String event) {
     stages.writeAsStringSync('$event\n', mode: FileMode.append, flush: true);

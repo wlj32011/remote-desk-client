@@ -10,6 +10,9 @@ import time
 from pathlib import Path
 
 APP_ID = 'cn.bilinyuancheng.remote'
+# Keep the same debug launch arguments for the normal and automated entry points.
+ARGS = ('--enable-checked-mode', '--verify-entry-points', '--disable-vm-service-publication',
+        '-AppleLanguages', '(zh-Hans)', '-AppleLocale', 'zh_CN')
 VIEWS = ('remote', 'mine', 'devices', 'login', 'register', 'profile', 'quality', 'sync', 'group')
 
 
@@ -48,6 +51,10 @@ def diagnostics(label, signals):
         r'driver|binding|started|frame|(?:framework|isolate) [A-Za-z_]{1,50}', e)])
     data = '\n'.join(p.read_bytes()[-300000:].decode(errors='ignore')
                      for p in [signals / 'app.out', signals / 'app.err'] if p.is_file())
+    events = re.findall(r'BiLinLaunch: ([a-z-]+)', data)
+    print(label, 'native:', [e for e in events if e in
+                            ('application', 'native-ready', 'scene', 'engine-created',
+                             'engine-running', 'engine-failed', 'controller', 'plugins-ready')])
     labels = ('launch args', 'initializing FFI', 'Failed to get documents directory',
               'initialize failed', 'info1-id', '_globalFFI init', '_globalFFI init end',
               'MissingPluginException', 'PlatformException', 'LateInitializationError',
@@ -56,7 +63,36 @@ def diagnostics(label, signals):
               'No such file or directory', 'Operation not permitted', 'shader',
               'Impeller', 'Dart VM service', 'permission denied', 'assertion',
               'Invalid argument', 'not initialized', 'Missing control', 'overflowed',
-              'EXCEPTION CAUGHT', 'Could not prepare isolate', 'VM snapshot')
+              'EXCEPTION CAUGHT', 'Could not prepare isolate', 'VM snapshot',
+              'DART-START', 'DART-ARG-OK', 'DART-DIR-OK',
+              'Unknown class', 'storyboard', 'SceneDelegate', 'UIScene', 'configuration',
+              'not found', 'FlutterEngine', 'FlutterViewController', 'FlutterAppDelegate',
+              'debug mode', 'debug-mode', 'without Flutter tooling', 'Flutter CLI',
+              'FlutterDartProject', 'Running', 'runWithEntrypoint', 'kernel_blob.bin',
+              'flutter_assets', 'FlutterObservatoryPublisher', 'AVAudioSession',
+              'unrecognized selector', 'not responding', 'Could not', 'unknown option',
+              'No such module', 'Failed to initialize', 'Failed to find', 'VM Service',
+              'Failed to load', 'FATAL', 'Dart Error', 'Dart isolate', 'Metal',
+              'not allowed', 'failed assertion', 'panicked', 'mprotect', 'deny',
+              'Failed to create', 'missing', 'cannot be used', 'not supported', 'awaiting',
+              'unable to', 'unsupported', 'Invalid', 'thread', 'hang', 'not registered',
+              'UIKit', 'XPC', 'CA Event', 'launch measurements', 'app launch',
+              'SplashScreen', 'application:didFinish', 'application delegate')
+    if 'DART-START' not in data:
+        # Restrict startup hints to known SDK terms. Do not emit process streams.
+        vocabulary = set('''application scene window sdk ios launch running run classes class
+          not could cannot unable setup create engine view controller failure failed warning
+          dart flutter error reporting crash framework command line options flag root
+          delegate connection media audio engine storyboard domain plugin request service
+          file process unsupported failed default load return main initialization initialize
+          background environment runtime unable find missing debug device mode permissions
+          time out invalid resolve bundle project exception code simulator suspended cannot
+          duplicate display platform graphics ui api using metal memory provisioned
+          called impeller metal renderer process plugin isolate registration rendering
+          app first frame metrics client hang type event entering active foreground
+          symbol version library extension log enabled disabled deprecation ignored'''.split())
+        terms = re.findall(r'\b[a-zA-Z]+\b', data.lower())
+        print(label, 'SDK terms', [word for word in terms if word in vocabulary][:48])
     print(label, 'log bytes', len(data), 'markers', [m for m in labels if m in data])
     frames = list(dict.fromkeys(re.findall(
         r'(?:package:|dart:)([a-zA-Z0-9_/]+\.dart:\d+:\d+)', data)))
@@ -67,23 +103,51 @@ def diagnostics(label, signals):
         r"lookup symbol ['\"]((?:wire_|frb_|session_)[a-z_0-9]+)['\"]", data)))[:10])
 
 
-def capture(app, dest, label, target):
+def check_launch(app, udid, label, dest):
+    # Run the default entry point on a fresh installation, without the driver.
+    # Inspect this image independently of the images selected for the store.
+    dest.mkdir(parents=True, exist_ok=True)
+    sim('install', udid, app)
+    try:
+        container = Path(sim('get_app_container', udid, APP_ID, 'data'))
+        signals = container / 'tmp' / 'bilin-launch'
+        signals.mkdir(parents=True, exist_ok=True)
+        sim('launch', '--stdout=' + str(signals / 'app.out'), '--stderr=' + str(signals / 'app.err'),
+            udid, APP_ID, *ARGS)
+        time.sleep(10)
+        shot = dest / f'{label}-launch.png'
+        for attempt in range(6):
+            sim('io', udid, 'screenshot', '--type=png', shot)
+            # A splash screen on these devices is nearly all white. Allow a
+            # slow simulator to settle. Pixels are compared after downloading.
+            if shot.stat().st_size > 55000:
+                break
+            if attempt != 5:
+                time.sleep(5)
+        print(label, 'default entry', shot.stat().st_size, flush=True)
+        diagnostics(label, signals)
+        return shot.stat().st_size > 55000
+    finally:
+        sim('uninstall', udid, APP_ID)
+
+
+def capture(app, plain, dest, label, target):
     runtime, device_type, model = target
     udid = sim('create', 'BiLin-' + label, device_type, runtime)
     print(label, model, runtime, flush=True)
     try:
         sim('boot', udid)
-        sim('bootstatus', udid, '-b', timeout=250)
+        sim('bootstatus', udid, '-b', timeout=380)
         sim('ui', udid, 'appearance', 'light')
+        sim('status_bar', udid, 'override', '--time', '9:41', '--batteryLevel', '100')
+        launched = check_launch(plain, udid, label, dest.parent / 'launch')
         sim('install', udid, app)
         container = Path(sim('get_app_container', udid, APP_ID, 'data'))
         signals = container / 'tmp' / 'bilin-screens'
-        sim('status_bar', udid, 'override', '--time', '9:41', '--batteryLevel', '100')
         signals.mkdir(parents=True, exist_ok=True)
         assert '/CoreSimulator/Devices/' in str(signals)
         sim('launch', '--stdout=' + str(signals / 'app.out'), '--stderr=' + str(signals / 'app.err'),
-            udid, APP_ID, '-AppleLanguages', '(zh-Hans)', '-AppleLocale', 'zh_CN',
-            '--disable-vm-service-publication',
+            udid, APP_ID, *ARGS,
             env=dict(os.environ, SIMCTL_CHILD_BILIN_CAPTURE_DIR=str(signals)))
         for name in VIEWS:
             until = time.monotonic() + 80
@@ -104,6 +168,8 @@ def capture(app, dest, label, target):
             (signals / (name + '.done')).touch()
             print(output.name, output.stat().st_size, flush=True)
         diagnostics(label, signals)
+        if not launched:
+            raise RuntimeError('Default entry point did not display a complete page')
         stages = (signals / 'startup').read_text().splitlines()
         if any(e.startswith(('framework ', 'isolate ')) for e in stages):
             raise RuntimeError('Unexpected Flutter error during the capture')
@@ -115,12 +181,17 @@ def main():
     app = Path('build/ios/iphonesimulator/Runner.app').resolve(strict=True)
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     assert info['CFBundleIdentifier'] == APP_ID and info['DTPlatformName'] == 'iphonesimulator'
+    plain = Path(sys.argv[1]).resolve(strict=True)
+    plain_info = plistlib.loads((plain / 'Info.plist').read_bytes())
+    assert plain != app and all(plain_info[k] == info[k] for k in
+                                ('CFBundleIdentifier', 'DTPlatformName', 'CFBundleVersion',
+                                 'CFBundleShortVersionString'))
     dest = Path('build/screens')
     dest.mkdir(parents=True, exist_ok=True)
     failed = False
     for label, target in devices():
         try:
-            capture(app, dest.resolve(), label, target)
+            capture(app, plain, dest.resolve(), label, target)
         except Exception as exc:
             print(label, str(exc), file=sys.stderr)
             failed = True

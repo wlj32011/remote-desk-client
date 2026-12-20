@@ -1,4 +1,5 @@
 import UIKit
+import Flutter
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
@@ -8,8 +9,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     willConnectTo session: UISceneSession,
     options connectionOptions: UIScene.ConnectionOptions
   ) {
-    (UIApplication.shared.delegate as? AppDelegate)?.sceneWillConnect(
-      window: window, launchURL: connectionOptions.urlContexts.first?.url)
+    guard let windowScene = scene as? UIWindowScene,
+          let delegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    let screen = delegate.connect(windowScene, launchURL: connectionOptions.urlContexts.first?.url)
+    window = screen
+    screen.makeKeyAndVisible()
+  }
+
+  func sceneDidDisconnect(_ scene: UIScene) {
+    (UIApplication.shared.delegate as? AppDelegate)?.disconnect(window)
+    window = nil
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
