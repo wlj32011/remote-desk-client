@@ -8,29 +8,46 @@ import 'package:flutter_hbb/main.dart' as app;
 import 'package:flutter_hbb/common.dart' show gFFI;
 import 'package:flutter_hbb/models/ab_model.dart' show DummyAb;
 import 'package:flutter_hbb/models/peer_model.dart' show Peer;
+import 'package:path_provider/path_provider.dart';
 
-Future<void> main() async {
-  debugPrint('DART-START');
-  final capturePath = Platform.environment['BILIN_CAPTURE_DIR'];
-  if (!kDebugMode ||
-      !Platform.isIOS ||
-      capturePath == null ||
-      !capturePath.contains('/CoreSimulator/Devices/') ||
-      !capturePath.endsWith('/tmp/bilin-screens')) {
-    throw UnsupportedError('Only run inside the iOS simulator');
+void _trace(String phase) {
+  // simctl redirects this stream to the temporary simulator container.
+  try {
+    stderr.writeln('BiLinDriver: $phase');
+  } catch (_) {}
+}
+
+Future<void> main(List<String> args) async {
+  // Always start through the real entry point first. The screenshot runner
+  // must never leave a blank screen when the host has not opted in.
+  _trace('driver');
+  await app.main(args);
+  _trace('started');
+  if (!kDebugMode || !Platform.isIOS) return;
+  final Directory documents;
+  try {
+    documents = await getApplicationDocumentsDirectory();
+  } catch (_) {
+    _trace('no-documents');
+    rethrow;
   }
-  debugPrint('DART-ARG-OK');
-  final dir = Directory(capturePath);
-  await dir.create(recursive: true);
-  debugPrint('DART-DIR-OK');
-  final stages = File('$capturePath/startup');
+  final dir = Directory('${documents.path}/bilin-screens');
+  // The host creates this marker inside the data container of the fresh
+  // simulator install. No path or account is accepted from the environment.
+  final marker = File('${dir.path}/enable');
+  if (!await marker.exists()) {
+    _trace('no-marker');
+    return;
+  }
+  final stages = File('${dir.path}/startup');
   void mark(String event) {
     stages.writeAsStringSync('$event\n', mode: FileMode.append, flush: true);
   }
 
   mark('driver');
-  WidgetsFlutterBinding.ensureInitialized();
   mark('binding');
+  mark('started');
+  _trace('ready');
   final errorHandler = FlutterError.onError;
   FlutterError.onError = (details) {
     mark('framework ${details.exception.runtimeType}');
@@ -42,10 +59,9 @@ Future<void> main() async {
     return false;
   };
   try {
-    await app.main(const []);
-    mark('started');
-    WidgetsBinding.instance.addPostFrameCallback((_) => mark('frame'));
     await _find('控制远程设备');
+    await WidgetsBinding.instance.endOfFrame;
+    mark('frame');
     Future<void> capture(String name) async {
       FocusManager.instance.primaryFocus?.unfocus();
       await Future<void>.delayed(const Duration(milliseconds: 1500));

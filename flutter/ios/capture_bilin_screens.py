@@ -1,7 +1,6 @@
 """Capture the real Flutter app on disposable Apple simulators, with no user login."""
 
 import json
-import os
 import re
 import plistlib
 import subprocess
@@ -42,7 +41,17 @@ def devices():
                 raise RuntimeError(f'No {label} simulator in {[d["name"] for _, d in rows]}')
 
 
-def diagnostics(label, signals):
+def simulator_events(udid):
+    # os_log, used by the Flutter embedder, may not reach simctl's stderr.
+    # Keep it in memory and only return a fixed set of diagnostic markers.
+    try:
+        return sim('spawn', udid, 'log', 'show', '--last', '150s',
+                   '--style', 'compact', '--predicate', 'process == "Runner"', timeout=25)[-800000:]
+    except (subprocess.SubprocessError, OSError, UnicodeError):
+        return ''
+
+
+def diagnostics(label, signals, unified=''):
     # The raw process streams stay inside the disposable app's sandbox. Only
     # fixed identifiers and source locations are appropriate for a public log.
     stages = signals / 'startup'
@@ -51,6 +60,11 @@ def diagnostics(label, signals):
         r'driver|binding|started|frame|(?:framework|isolate) [A-Za-z_]{1,50}', e)])
     data = '\n'.join(p.read_bytes()[-300000:].decode(errors='ignore')
                      for p in [signals / 'app.out', signals / 'app.err'] if p.is_file())
+    # Do not use the system log to infer the success of this process. It
+    # may also contain a previous launch or third-party framework output.
+    phases = ('driver', 'started', 'ready', 'no-documents', 'no-marker')
+    print(label, 'driver:', [e for e in re.findall(r'BiLinDriver: ([a-z-]+)', data)
+                             if e in phases])
     events = re.findall(r'BiLinLaunch: ([a-z-]+)', data)
     print(label, 'native:', [e for e in events if e in
                             ('application', 'native-ready', 'scene', 'engine-created',
@@ -93,6 +107,18 @@ def diagnostics(label, signals):
           symbol version library extension log enabled disabled deprecation ignored'''.split())
         terms = re.findall(r'\b[a-zA-Z]+\b', data.lower())
         print(label, 'SDK terms', [word for word in terms if word in vocabulary][:48])
+    if unified:
+        print(label, 'system markers:', [m for m in labels if m in unified])
+        markers = ('StateError', 'UnsupportedError', 'FileSystemException', 'ArgumentError',
+                   'NoSuchMethodError', 'TypeError', 'NoSuchMethod', 'Bad state',
+                   'Could not locate entrypoint', 'NoSuchMethodException', 'main function',
+                   'entry-point', 'App.framework', 'Dart_LoadScriptFromKernel',
+                   'main(List<String>', 'MissingPluginException', 'bilin_screens.dart',
+                   'Unhandled Exception', 'Failed to handle route information',
+                   'UnimplementedError', 'FileSystemError', 'LateInitializationError')
+        print(label, 'system errors:', [m for m in markers if m in unified])
+        print(label, 'test lines:', sorted(set(re.findall(
+            r'\bbilin_screens\.dart:(\d{1,4}:\d{1,4})', unified)))[:12])
     print(label, 'log bytes', len(data), 'markers', [m for m in labels if m in data])
     frames = list(dict.fromkeys(re.findall(
         r'(?:package:|dart:)([a-zA-Z0-9_/]+\.dart:\d+:\d+)', data)))
@@ -143,17 +169,17 @@ def capture(app, plain, dest, label, target):
         launched = check_launch(plain, udid, label, dest.parent / 'launch')
         sim('install', udid, app)
         container = Path(sim('get_app_container', udid, APP_ID, 'data'))
-        signals = container / 'tmp' / 'bilin-screens'
+        signals = container / 'Documents' / 'bilin-screens'
         signals.mkdir(parents=True, exist_ok=True)
         assert '/CoreSimulator/Devices/' in str(signals)
+        (signals / 'enable').touch(exist_ok=False)
         sim('launch', '--stdout=' + str(signals / 'app.out'), '--stderr=' + str(signals / 'app.err'),
-            udid, APP_ID, *ARGS,
-            env=dict(os.environ, SIMCTL_CHILD_BILIN_CAPTURE_DIR=str(signals)))
+            udid, APP_ID, *ARGS)
         for name in VIEWS:
             until = time.monotonic() + 80
             while not (signals / (name + '.ready')).exists():
                 if (signals / 'error').exists() or time.monotonic() >= until:
-                    diagnostics(label, signals)
+                    diagnostics(label, signals, simulator_events(udid))
                     sim('io', udid, 'screenshot', dest / (label + '-diagnostic.png'))
                     diagnostic = signals / 'error'
                     error = diagnostic.read_text()[:120] if diagnostic.is_file() else 'Timed out'
