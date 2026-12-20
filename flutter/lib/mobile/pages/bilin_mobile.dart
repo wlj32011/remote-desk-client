@@ -10,12 +10,14 @@ import 'package:flutter_hbb/common/widgets/bilin_links.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_devices.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_home.dart';
+import 'package:flutter_hbb/mobile/pages/bilin_delete_account.dart';
 import 'package:flutter_hbb/mobile/pages/bilin_update.dart';
 import 'package:flutter_hbb/mobile/pages/home_page.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
 
 // ================= 远程 =================
 
@@ -591,6 +593,24 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
                     style: TextStyle(
                         fontSize: 14, color: BilinColors.sub(context)))),
           ]),
+          Obx(() {
+            final user = gFFI.userModel.userName.value;
+            if (gFFI.userModel.isAdmin.value ||
+                !RegExp(r'^1[3-9]\d{9}$').hasMatch(user)) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: _section(context, [
+                InkWell(
+                  onTap: () => _deleteAccount(context, user),
+                  child: _tile(context, Icons.person_remove_outlined, '注销账号',
+                      trailing: Icon(Icons.chevron_right,
+                          color: BilinColors.sub(context))),
+                ),
+              ]),
+            );
+          }),
           const SizedBox(height: 22),
           Center(
             child: Text('比邻远程 · 远方的电脑就在身边',
@@ -599,6 +619,48 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
         ],
       ),
     );
+  }
+
+  Future<void> _deleteAccount(BuildContext context, String user) async {
+    final token = bind.mainGetLocalOption(key: 'access_token');
+    bool sameSession() =>
+        user == gFFI.userModel.userName.value &&
+        token.isNotEmpty &&
+        token == bind.mainGetLocalOption(key: 'access_token');
+    Future<void> verifySession() async {
+      if (await bind.mainGetApiServer() != 'https://${BilinLink.host}' ||
+          !sameSession()) {
+        throw const FormatException('当前账号已变化，请重新登录后再试');
+      }
+    }
+
+    final client = http.Client();
+    final api = BilinDeleteApi(token, client);
+    try {
+      final deleted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => BilinDeleteDialog(
+          phone: user,
+          requestCode: () async {
+            await verifySession();
+            await api.requestCode();
+          },
+          confirm: (code) async {
+            await verifySession();
+            await api.delete(code);
+          },
+        ),
+      );
+      if (deleted != true) return;
+      if (sameSession()) {
+        await bind.mainSetLocalOption(key: kBilinLastPhone, value: '');
+        await gFFI.userModel.reset(resetOther: true);
+      }
+      showToast('账号已注销');
+    } finally {
+      client.close();
+    }
   }
 
   Widget _account(BuildContext context, String user) {

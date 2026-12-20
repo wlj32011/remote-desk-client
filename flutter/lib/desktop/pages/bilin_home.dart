@@ -984,7 +984,7 @@ class _LoginDialog extends StatefulWidget {
 /// 忘记密码用验证码重设。后台接口在 /api/bilin/*（返回格式同 /api/login）。
 enum _BilinAuthPage { login, register, reset }
 
-const _kBilinLastPhone = 'bilin-last-phone';
+const kBilinLastPhone = 'bilin-last-phone';
 
 class _LoginDialogState extends State<_LoginDialog> {
   _BilinAuthPage _page = _BilinAuthPage.login;
@@ -1004,7 +1004,7 @@ class _LoginDialogState extends State<_LoginDialog> {
   @override
   void initState() {
     super.initState();
-    _phone.text = bind.mainGetLocalOption(key: _kBilinLastPhone);
+    _phone.text = bind.mainGetLocalOption(key: kBilinLastPhone);
   }
 
   @override
@@ -1152,7 +1152,7 @@ class _LoginDialogState extends State<_LoginDialog> {
             key: 'access_token', value: resp.access_token!);
         await bind.mainSetLocalOption(
             key: 'user_info', value: jsonEncode(resp.user ?? {}));
-        await bind.mainSetLocalOption(key: _kBilinLastPhone, value: phone);
+        await bind.mainSetLocalOption(key: kBilinLastPhone, value: phone);
         await bilinSetMode(_mode);
         gFFI.groupModel.pull(force: true, quiet: true);
         if (mounted) Navigator.of(context).pop();
