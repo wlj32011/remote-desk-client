@@ -20,16 +20,21 @@ def devices():
     data = json.loads(sim('list', 'devices', 'available', '--json'))['devices']
     rows = [(runtime, d) for runtime, devices in data.items() if '.iOS-' in runtime
             for d in devices if d.get('isAvailable') and d.get('deviceTypeIdentifier')]
-    for label, names in [('phone', ('iPhone 17 Pro Max', 'iPhone 16 Pro Max', 'iPhone 16 Plus',
-                                    'iPhone 15 Pro Max', 'iPhone 14 Pro Max')),
-                         ('pad', ('iPad Pro 13-inch', 'iPad Pro (13-inch)', 'iPad Pro (12.9-inch)'))]:
+    for label, names in [
+            ('phone', ('iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16',
+                       'iPhone 15 Pro', 'iPhone 15', 'iPhone 14 Pro')),
+            ('phone-large', ('iPhone 17 Pro Max', 'iPhone 16 Pro Max', 'iPhone 16 Plus',
+                             'iPhone 15 Pro Max', 'iPhone 14 Pro Max')),
+            ('pad', ('iPad Pro 13-inch', 'iPad Pro (13-inch)', 'iPad Pro (12.9-inch)'))]:
         for name in names:
-            hits = sorted(((rt, d['deviceTypeIdentifier'], d['name']) for rt, d in rows if name in d['name']), reverse=True)
+            hits = sorted(((rt, d['deviceTypeIdentifier'], d['name']) for rt, d in rows
+                           if d['name'] == name or (label == 'pad' and name in d['name'])), reverse=True)
             if hits:
                 yield label, hits[0]
                 break
         else:
-            raise RuntimeError(f'No {label} simulator in {[d["name"] for _, d in rows]}')
+            if label != 'phone-large':
+                raise RuntimeError(f'No {label} simulator in {[d["name"] for _, d in rows]}')
 
 
 def capture(app, dest, label, target):

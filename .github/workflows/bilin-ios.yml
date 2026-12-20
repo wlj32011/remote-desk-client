@@ -230,11 +230,37 @@ jobs:
           export COREAUDIO_SDK_PATH="$(xcrun --sdk iphonesimulator --show-sdk-path)"
           export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios15.0-simulator -isysroot $COREAUDIO_SDK_PATH"
           cargo --config "$RUNNER_TEMP/sim-link.toml" build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
+          lib=target/aarch64-apple-ios-sim/release/liblibrustdesk.a
+          test -s "$lib"
+          xcrun lipo -verify_arch arm64 "$lib"
+          xcrun nm -gU "$lib" > "$RUNNER_TEMP/sim-symbols.txt" 2>/dev/null || true
+          grep -E ' T _wire_session_start$' "$RUNNER_TEMP/sim-symbols.txt"
+          # The native archive has one architecture. Use the same one for
+          # Runner, every CocoaPod and the Flutter simulator engine.
+          export XCODE_XCCONFIG_FILE="$RUNNER_TEMP/bilin-simulator.xcconfig"
+          cat > "$XCODE_XCCONFIG_FILE" <<'XCCONFIG'
+          ARCHS[sdk=iphonesimulator*] = arm64
+          EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 x86_64
+          ENABLE_DEBUG_DYLIB = NO
+          XCCONFIG
           cd flutter
           cp ios/pubspec_overrides.yaml pubspec_overrides.yaml
           flutter pub get
-          flutter build ios --debug --simulator --no-pub --target=test_driver/bilin_screens.dart \
-            --build-name "$BILIN_VERSION" --build-number "$BILIN_BUILD"
+          if ! flutter build ios --debug --simulator --no-pub --target=test_driver/bilin_screens.dart \
+            --build-name "$BILIN_VERSION" --build-number "$BILIN_BUILD"; then
+            # Retain Xcode's native linker diagnostics if Flutter only reports symbols.
+            xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS="x86_64 i386" \
+              ENABLE_DEBUG_DYLIB=NO BUILD_DIR="$PWD/build/ios" \
+              CONFIGURATION_BUILD_DIR="$PWD/build/ios/iphonesimulator" \
+              FLUTTER_TARGET=test_driver/bilin_screens.dart build > "$RUNNER_TEMP/simulator.log" 2>&1 || {
+                grep -E 'error:|ld:|Undefined symbols|architecture arm64|building for .iOS|incompatible|failed with exit code' "$RUNNER_TEMP/simulator.log" | tail -60
+                exit 1
+              }
+          fi
+          xcrun lipo -info build/ios/iphonesimulator/Runner.app/Runner
+          xcrun lipo -verify_arch arm64 build/ios/iphonesimulator/Runner.app/Runner
           python3 -u ios/capture_bilin_screens.py
 
       - name: Save simulator screenshots
