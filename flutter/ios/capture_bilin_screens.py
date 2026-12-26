@@ -129,6 +129,35 @@ def diagnostics(label, signals, unified=''):
         r"lookup symbol ['\"]((?:wire_|frb_|session_)[a-z_0-9]+)['\"]", data)))[:10])
 
 
+# simctl can capture a black window or an unfinished transition even after
+# Flutter has signalled readiness. The blue bar is dimmed behind dialogs.
+def screenshot(udid, output):
+    # AppKit is part of the macOS runner. Sample both Y origins.
+    sample = """
+import AppKit
+let bitmap = NSBitmapImageRep(data: FileHandle.standardInput.readDataToEndOfFile())!
+let y = bitmap.pixelsHigh / 25
+let blue = [y, bitmap.pixelsHigh - y].map { row -> CGFloat in
+    let pixel = bitmap.colorAt(x: bitmap.pixelsWide * 3 / 10, y: row)!.usingColorSpace(.sRGB)!
+    return pixel.blueComponent - pixel.redComponent
+}
+print(Int(blue.max()! * 255))
+"""
+    dialog = output.stem.endswith(('-login', '-register'))
+    low, high = (65, 145) if dialog else (150, 255)
+    for attempt in range(6):
+        if attempt:
+            time.sleep(3)
+        sim('io', udid, 'screenshot', '--type=png', output)
+        if output.stat().st_size < 5000:
+            continue
+        blue = int(subprocess.check_output(['xcrun', 'swift', '-e', sample],
+                                           input=output.read_bytes(), timeout=45))
+        if low <= blue <= high:
+            return
+    raise RuntimeError(f'Incomplete simulator frame for {output.name}')
+
+
 def check_launch(app, udid, label, dest):
     # Run the default entry point on a fresh installation, without the driver.
     # Inspect this image independently of the images selected for the store.
@@ -142,17 +171,9 @@ def check_launch(app, udid, label, dest):
             udid, APP_ID, *ARGS)
         time.sleep(10)
         shot = dest / f'{label}-launch.png'
-        for attempt in range(6):
-            sim('io', udid, 'screenshot', '--type=png', shot)
-            # A splash screen on these devices is nearly all white. Allow a
-            # slow simulator to settle. Pixels are compared after downloading.
-            if shot.stat().st_size > 55000:
-                break
-            if attempt != 5:
-                time.sleep(5)
+        screenshot(udid, shot)
         print(label, 'default entry', shot.stat().st_size, flush=True)
         diagnostics(label, signals)
-        return shot.stat().st_size > 55000
     finally:
         sim('uninstall', udid, APP_ID)
 
@@ -166,7 +187,7 @@ def capture(app, plain, dest, label, target):
         sim('bootstatus', udid, '-b', timeout=380)
         sim('ui', udid, 'appearance', 'light')
         sim('status_bar', udid, 'override', '--time', '9:41', '--batteryLevel', '100')
-        launched = check_launch(plain, udid, label, dest.parent / 'launch')
+        check_launch(plain, udid, label, dest.parent / 'launch')
         sim('install', udid, app)
         container = Path(sim('get_app_container', udid, APP_ID, 'data'))
         signals = container / 'Documents' / 'bilin-screens'
@@ -188,14 +209,10 @@ def capture(app, plain, dest, label, target):
                     raise RuntimeError(f'App did not reach {name} ({error})')
                 time.sleep(.25)
             output = dest / f'{label}-{name}.png'
-            sim('io', udid, 'screenshot', '--type=png', output)
-            if output.stat().st_size < 5000:
-                raise RuntimeError(f'Invalid screenshot for {name}')
+            screenshot(udid, output)
             (signals / (name + '.done')).touch()
             print(output.name, output.stat().st_size, flush=True)
         diagnostics(label, signals)
-        if not launched:
-            raise RuntimeError('Default entry point did not display a complete page')
         stages = (signals / 'startup').read_text().splitlines()
         if any(e.startswith(('framework ', 'isolate ')) for e in stages):
             raise RuntimeError('Unexpected Flutter error during the capture')
