@@ -591,6 +591,17 @@ class _BilinMobileMinePageState extends State<BilinMobileMinePage>
                 trailing: Text(_version,
                     style: TextStyle(
                         fontSize: 14, color: BilinColors.sub(context)))),
+            Semantics(
+              link: true,
+              child: InkWell(
+                onTap: BilinLink.filing.open,
+                child: _tile(context, Icons.description_outlined,
+                    '苏ICP备19038217号-11A',
+                    sub: BilinLink.filing.title,
+                    trailing: Icon(Icons.open_in_new,
+                        size: 18, color: BilinColors.sub(context))),
+              ),
+            ),
           ]),
           Obx(() {
             final user = gFFI.userModel.userName.value;

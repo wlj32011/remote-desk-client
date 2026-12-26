@@ -1,6 +1,7 @@
 // A plugin may finish a request after the user has already switched tabs.
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/pages/bilin_home.dart'
     show showBilinLoginDialog;
@@ -102,6 +103,33 @@ void main() {
     binding.saved.complete();
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('The App filing and lookup are visible without signing in',
+      (tester) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(640, 1136);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: BilinMobileMinePage()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('苏ICP备19038217号-11A'), findsOneWidget);
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? opened;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'launch') return false;
+      opened = call.arguments['url'] as String;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final link = find.text('工信部备案查询');
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    await tester.tap(link);
+    await tester.pump();
+    expect(opened, 'https://beian.miit.gov.cn/');
   });
 
   for (final action in ['获取验证码', '登录']) {

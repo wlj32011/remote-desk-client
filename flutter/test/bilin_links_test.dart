@@ -20,11 +20,13 @@ void main() {
     await BilinLink.desktop.open();
     await BilinLink.privacy.open();
     await BilinLink.support.open();
+    await BilinLink.filing.open();
 
     expect(urls, [
       'https://bilin.dccjin.cn/#download',
       'https://bilin.dccjin.cn/guide/ios-privacy',
       'https://bilin.dccjin.cn/guide/ios-support',
+      'https://beian.miit.gov.cn/',
     ]);
   });
 }
